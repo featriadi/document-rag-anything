@@ -13,9 +13,13 @@ Selected via `RAG_STORAGE_BACKEND`:
 - `postgres` — KV/vector/graph/doc-status on PostgreSQL. Requires the `vector`
   (pgvector) and, for the graph store, Apache AGE extensions. See
   `scripts/enable_postgres.md`.
+- **Hybrid** (in that runbook) — Postgres for KV/vector/doc-status but
+  `graph_storage="NetworkXStorage"` on local disk, to avoid installing AGE.
 
 Switching backends does **not** migrate existing data. Already-processed
 documents skip multimodal content unless you call the `/reprocess` endpoint.
+`working_dir` holds the parse cache and any file-backed stores, so keep it
+durable even when using Postgres.
 
 ## Setup
 
