@@ -1,0 +1,15 @@
+raganything==1.4.4
+lightrag-hku==1.4.9.9
+fastapi>=0.115
+uvicorn[standard]>=0.32
+python-multipart>=0.0.9
+pydantic>=2.7
+pydantic-settings>=2.4
+python-dotenv>=1.0
+# tests
+pytest>=8.4
+pytest-asyncio>=1.2
+httpx>=0.27
+# postgres path only
+asyncpg>=0.31.0
+pgvector>=0.4.2

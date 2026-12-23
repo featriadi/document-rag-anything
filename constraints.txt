@@ -1,0 +1,8 @@
+# This host has no GPU, so use CPU-only torch wheels from PyTorch's CPU index
+# instead of the default CUDA build (which pulls 15-22 nvidia_* wheels, ~400 MB each).
+# Install torch first:
+#   .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1+cpu"
+# then: .venv/bin/pip install -r requirements.txt
+# Pin here so any resolver pass picks the +cpu build rather than defaulting to CUDA.
+torch==2.9.1+cpu
+torchvision==0.24.1+cpu
