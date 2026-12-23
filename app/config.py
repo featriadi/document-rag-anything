@@ -6,6 +6,7 @@ seam lives here: ``lightrag_kwargs()`` maps ``RAG_STORAGE_BACKEND`` to LightRAG
 """
 
 from functools import lru_cache
+import os
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,6 +51,21 @@ class Settings(BaseSettings):
 
     # Uploads
     max_upload_mb: int = 50
+    allowed_extensions: str = (
+        ".pdf,.jpg,.jpeg,.png,.bmp,.tiff,.tif,.gif,.webp,"
+        ".doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md"
+    )
+
+    @property
+    def allowed_extension_set(self) -> set[str]:
+        return {
+            e.strip().lower()
+            for e in self.allowed_extensions.split(",")
+            if e.strip()
+        }
+
+    def is_allowed_extension(self, filename: str) -> bool:
+        return os.path.splitext(filename.lower())[1] in self.allowed_extension_set
 
     def lightrag_kwargs(self) -> dict:
         """Map the selected backend to LightRAG 1.4.9.9 storage class names.

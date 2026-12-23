@@ -70,6 +70,14 @@ def test_health(client):
     assert body["parser_ok"] is True
 
 
+def test_upload_rejects_disallowed_extension(client):
+    r = client.post(
+        "/documents", files={"file": ("evil.exe", b"MZ", "application/octet-stream")}
+    )
+    assert r.status_code == 415
+    assert client.mock.processed == []
+
+
 def test_upload_returns_202_and_doc_id(client):
     r = client.post(
         "/documents",
@@ -127,3 +135,21 @@ def test_upload_too_large_rejected(client, monkeypatch):
     finally:
         monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
         get_settings.cache_clear()
+
+
+def test_background_process_failure_is_contained(client, caplog):
+    async def boom(*args, **kwargs):
+        raise RuntimeError("parse exploded")
+
+    client.mock.process = boom
+
+    with caplog.at_level("ERROR"):
+        r = client.post(
+            "/documents", files={"file": ("a.pdf", b"data", "application/pdf")}
+        )
+        assert r.status_code == 202
+        client.drain()  # the failing task is awaited; exception must be swallowed
+
+    assert any("parse exploded" in rec.getMessage() or "processing failed" in rec.getMessage()
+               for rec in caplog.records)
+

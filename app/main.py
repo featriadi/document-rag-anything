@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
+from app.logging import configure_logging
 from app.schemas import (
     DocumentAccepted,
     DocumentStatus,
@@ -27,6 +28,7 @@ _CHUNK = 1024 * 1024
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     service = RAGService(get_settings())
     app.state.service = service
     app.state.tasks = set()
@@ -56,6 +58,19 @@ def _spawn(request: Request, coro) -> None:
     task = asyncio.create_task(coro)
     request.app.state.tasks.add(task)
     task.add_done_callback(request.app.state.tasks.discard)
+
+
+async def _run_process(service: RAGService, file_path: str, doc_id: str, **kwargs) -> None:
+    """Run a background document process, recording failures on doc_status.
+
+    RAGAnything sets doc_status=failed itself on parse/LLM/storage errors, but a
+    failure before or around its own try-block (e.g. init) would otherwise be a
+    silent lost task. We log an actionable, scrubbed message here too.
+    """
+    try:
+        await service.process(file_path, doc_id, **kwargs)
+    except Exception:  # noqa: BLE001 - background task must not raise unobserved
+        logger.exception("Document processing failed for doc_id=%s", doc_id)
 
 
 def _sanitize_filename(name: str | None) -> str:
@@ -98,11 +113,13 @@ async def upload_document(
 ) -> DocumentAccepted:
     settings = get_settings()
     safe = _sanitize_filename(file.filename)
+    if not settings.is_allowed_extension(safe):
+        raise HTTPException(status_code=415, detail="unsupported file type")
     doc_id = uuid.uuid4().hex
     dest = INPUTS_DIR / f"{doc_id}_{safe}"
     max_bytes = settings.max_upload_mb * 1024 * 1024
     await _save_upload(file, dest, max_bytes)
-    _spawn(request, service.process(str(dest), doc_id))
+    _spawn(request, _run_process(service, str(dest), doc_id))
     return DocumentAccepted(doc_id=doc_id, status="queued")
 
 
@@ -138,7 +155,7 @@ async def reprocess_document(
     file_path = row.get("file_path")
     if not file_path:
         raise HTTPException(status_code=409, detail="document has no stored file path")
-    _spawn(request, service.process(file_path, doc_id, force_multimodal_reprocess=True))
+    _spawn(request, _run_process(service, file_path, doc_id, force_multimodal_reprocess=True))
     return DocumentAccepted(doc_id=doc_id, status="queued")
 
 

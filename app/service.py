@@ -140,6 +140,7 @@ class RAGService:
 
         if self.settings.rag_storage_backend == "postgres":
             os.environ.update(self.settings.postgres_env())
+            await self._verify_postgres()
 
         llm = self._llm_model_func or build_llm_func(self.settings)
         vision = self._vision_model_func or build_vision_func(self.settings, llm)
@@ -166,6 +167,51 @@ class RAGService:
     async def shutdown(self) -> None:
         if self.rag is not None:
             await self.rag.finalize_storages()
+
+    async def _verify_postgres(self) -> None:
+        """Fail fast if the Postgres backend is misconfigured.
+
+        Checks connectivity and that pgvector (and AGE unless the graph store is
+        file-backed NetworkX) are installed. Raises RuntimeError with an
+        actionable message so a bad config surfaces at startup, not first query.
+        """
+        try:
+            import asyncpg
+        except ImportError as exc:  # pragma: no cover - dependency present
+            raise RuntimeError("asyncpg is required for the postgres backend") from exc
+
+        s = self.settings
+        dsn = (
+            f"postgresql://{s.postgres_user}:{s.postgres_password}"
+            f"@{s.postgres_host}:{s.postgres_port}/{s.postgres_database}"
+        )
+        try:
+            conn = await asyncpg.connect(dsn)
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(
+                f"cannot connect to Postgres at {s.postgres_host}:{s.postgres_port}"
+                f"/{s.postgres_database}: {exc}. Check POSTGRES_* in .env."
+            ) from exc
+        try:
+            rows = await conn.fetch(
+                "SELECT name, installed_version FROM pg_available_extensions "
+                "WHERE name = ANY($1::text[])",
+                ["vector", "age"],
+            )
+            installed = {r["name"]: r["installed_version"] for r in rows}
+            if not installed.get("vector"):
+                raise RuntimeError(
+                    "pgvector extension is not installed in the target database. "
+                    "Run: CREATE EXTENSION vector;  (see scripts/enable_postgres.md)"
+                )
+            wants_pg_graph = s.lightrag_kwargs().get("graph_storage") == "PGGraphStorage"
+            if wants_pg_graph and not installed.get("age"):
+                raise RuntimeError(
+                    "graph_storage=PGGraphStorage requires Apache AGE, which is not "
+                    "installed. Install AGE or switch to graph_storage=NetworkXStorage."
+                )
+        finally:
+            await conn.close()
 
     async def process(
         self,

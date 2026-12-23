@@ -47,10 +47,17 @@ First **parse** downloads models — a runtime cost, not an install failure.
 ## Run
 
 ```bash
-./run.sh
+./run.sh                 # defaults to port 8000
+PORT=8020 ./run.sh       # custom port
 # or
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
+
+Uploads are limited by `MAX_UPLOAD_MB` (default 50) and an extension allowlist
+(`ALLOWED_EXTENSIONS`); disallowed types return `415`, oversized `413`. Logs are
+structured and scrub API keys/tokens/passwords. With
+`RAG_STORAGE_BACKEND=postgres`, startup fails fast with an actionable message if
+Postgres is unreachable or pgvector/AGE is missing.
 
 ## Endpoints
 
