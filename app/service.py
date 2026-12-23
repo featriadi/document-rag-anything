@@ -8,6 +8,7 @@ inserts rather than raising, so the lock is not a framework requirement.
 
 import asyncio
 import os
+import sys
 from functools import partial
 
 from raganything import RAGAnything, RAGAnythingConfig
@@ -131,6 +132,12 @@ class RAGService:
         self._rag_factory = rag_factory
 
     async def startup(self) -> None:
+        # RAGAnything's parser check shells out to `mineru`; ensure the venv's
+        # scripts dir is on PATH regardless of how the app was launched.
+        bin_dir = os.path.dirname(sys.executable)
+        if bin_dir and bin_dir not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+
         if self.settings.rag_storage_backend == "postgres":
             os.environ.update(self.settings.postgres_env())
 
